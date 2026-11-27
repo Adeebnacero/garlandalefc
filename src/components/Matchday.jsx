@@ -180,7 +180,7 @@ export function MatchdayView({ matches, enriched, ageGroups, activeMatchId, setA
         {panelExpanded && (
           <>
         <div style={{ fontSize: 11.5, color: T.inkSoft, marginBottom: 10 }}>
-          Select fixtures to create a Matchday entry (or refresh one that already exists) — opponent, date, time, venue, and age group are filled in automatically; everything else stays blank for you to complete, same as adding one manually.
+          New fixtures from the Fixtures tab now get their Matchday entry automatically. Use this for fixtures added before that, or to re-create an entry you deleted — opponent, date, time, venue, and age group are filled in; everything else stays blank for you to complete, same as adding one manually.
         </div>
         {eligibleFixtures.length === 0 ? (
           <div className="gfc-empty">No fixtures in this window. Import them in the Fixtures tab, or widen the window above.</div>

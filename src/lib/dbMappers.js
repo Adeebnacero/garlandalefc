@@ -149,25 +149,6 @@ export function toDbMatch(form) {
   };
 }
 
-export function fromDbItem(row) {
-  return {
-    id: row.id,
-    name: row.name || "",
-    category: row.category || "",
-    size: row.size || "",
-    quantityOnHand: row.quantity_on_hand ?? 0,
-  };
-}
-
-export function toDbItem(form) {
-  return {
-    name: form.name || "",
-    category: form.category || "",
-    size: form.size || "",
-    quantity_on_hand: Number(form.quantityOnHand) || 0,
-  };
-}
-
 export function fromDbAsset(row) {
   return {
     id: row.id,

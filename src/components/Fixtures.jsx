@@ -75,7 +75,15 @@ export function FixturesView({ fixtures, divisionLabels, role, ageGroups, staffL
     if (result?.error) {
       setImportMessage(result.error);
     } else {
-      setImportMessage(`Imported ${rows.length} fixture${rows.length === 1 ? "" : "s"}.`);
+      const added = result?.added ?? 0;
+      const updated = result?.updated ?? 0;
+      const parts = [];
+      if (added) parts.push(`${added} new`);
+      if (updated) parts.push(`${updated} already on file, refreshed`);
+      const total = added + updated;
+      let msg = `Imported ${total} fixture${total === 1 ? "" : "s"}${parts.length ? ` (${parts.join(", ")})` : ""}.`;
+      if (added) msg += ` ${added === 1 ? "A Matchday entry was" : `${added} Matchday entries were`} created automatically.`;
+      setImportMessage(msg);
     }
   }
 
@@ -176,6 +184,7 @@ export function FixturesView({ fixtures, divisionLabels, role, ageGroups, staffL
           <div className="gfc-panel-title" style={{ marginBottom: 10 }}>Import from federation spreadsheet</div>
           <div style={{ fontSize: 11.5, color: T.inkSoft, marginBottom: 10 }}>
             Upload the federation's fixture spreadsheet (.xls or .xlsx) — every Garlandale match across every division gets pulled out automatically. Re-importing an overlapping date range won't create duplicates; a fixture whose time or venue changed will just be updated.
+            Each new fixture gets its Matchday entry automatically, and changes here carry through to it.
           </div>
           <input ref={fileInputRef} type="file" accept=".xls,.xlsx" onChange={handleFileSelected} style={{ display: "none" }} />
           <button className="gfc-btn gfc-btn-outline" onClick={() => fileInputRef.current?.click()} disabled={importBusy}>
@@ -340,6 +349,7 @@ function FixtureModal({ fixture, ageGroups, refereeOptions, onClose, onSave, onD
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -422,11 +432,26 @@ function FixtureModal({ fixture, ageGroups, refereeOptions, onClose, onSave, onD
           </div>
           <LocationFields link={form.locationLink} embed={form.locationEmbed} onChange={update} />
           {error && <div style={{ fontSize: 12, color: T.danger, fontWeight: 600, marginBottom: 10 }}>{error}</div>}
+          {confirmingDelete && (
+            <div style={{ background: T.amberSoft, border: `1px solid ${T.gold}`, borderRadius: 8, padding: "10px 12px", fontSize: 12.5, color: "#7a5410", marginBottom: 10 }}>
+              This also deletes the fixture's Matchday entry (if it has one), including any squad picked for it. This can't be undone.
+            </div>
+          )}
           <div className="gfc-modal-actions">
-            {fixture && (
-              <button type="button" className="gfc-btn gfc-btn-danger" style={{ marginRight: "auto" }} onClick={handleDelete} disabled={busy}>
+            {fixture && !confirmingDelete && (
+              <button type="button" className="gfc-btn gfc-btn-danger" style={{ marginRight: "auto" }} onClick={() => setConfirmingDelete(true)} disabled={busy}>
                 Delete fixture
               </button>
+            )}
+            {fixture && confirmingDelete && (
+              <>
+                <button type="button" className="gfc-btn gfc-btn-danger" onClick={handleDelete} disabled={busy}>
+                  {busy ? "Deleting…" : "Yes, delete both"}
+                </button>
+                <button type="button" className="gfc-btn gfc-btn-ghost" style={{ marginRight: "auto" }} onClick={() => setConfirmingDelete(false)} disabled={busy}>
+                  Keep it
+                </button>
+              </>
             )}
             <button type="button" className="gfc-btn gfc-btn-ghost" onClick={onClose}>Cancel</button>
             <button type="submit" className="gfc-btn gfc-btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
