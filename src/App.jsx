@@ -26,7 +26,7 @@ import {
   toDbNotice,
 } from "./lib/dbMappers.js";
 import { T, GLOBAL_CSS, STATUS_COLOR } from "./theme.js";
-import { sortAgeGroups, computeAgeGroup, playerFinance, complianceStatus, complianceReason } from "./lib/billing.js";
+import { sortAgeGroups, computeAgeGroup, playerFinance, complianceStatus, complianceReason, fallbackSeason } from "./lib/billing.js";
 import { aggregatePlayerStats } from "./lib/playerStats.js";
 import { todayISO, fmtMoney, fmtDate, digitsOnly } from "./lib/format.js";
 import { waLink, smsLink, fillTemplate, TEMPLATES } from "./lib/messaging.js";
@@ -46,6 +46,7 @@ import { FixturesPostView } from "./components/FixturesPost.jsx";
 import { FixturesView } from "./components/Fixtures.jsx";
 import { CalendarView } from "./components/Calendar.jsx";
 import { SettingsView, LeagueSourceModal } from "./components/Settings.jsx";
+import { SeasonRolloverModal } from "./components/SeasonRollover.jsx";
 import { UsersView } from "./components/Users.jsx";
 import { RefereePayView } from "./components/RefereePay.jsx";
 import { StoreView } from "./components/Store.jsx";
@@ -130,6 +131,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
   const [tiers, setTiers] = useState([]);
   const [editingTier, setEditingTier] = useState(null); // tier object or "new" or null
+  const [startingSeason, setStartingSeason] = useState(false);
   const [managingTiers, setManagingTiers] = useState(false);
 
   const [backupsList, setBackupsList] = useState([]);
@@ -138,7 +140,15 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
   const [clubSettings, setClubSettings] = useState({
     senderEmail: "", senderDisplayName: "Garlandale FC", replyToEmail: "", bankDetails: "", invoiceFooterNote: "", defaultRefereeFee: 0,
+    currentSeason: fallbackSeason(), seasonStartedOn: "",
   });
+  // The club's current season: age groups are worked out for it, and fees
+  // and payments are split into "brought forward" and "this season" by it.
+  const currentSeason = clubSettings.currentSeason || fallbackSeason();
+  const seasonInfo = useMemo(
+    () => ({ current: currentSeason, startedOn: clubSettings.seasonStartedOn || "" }),
+    [currentSeason, clubSettings.seasonStartedOn]
+  );
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailMessage, setEmailMessage] = useState("");
 
@@ -181,6 +191,8 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
           bankDetails: row.bank_details || "",
           invoiceFooterNote: row.invoice_footer_note || "",
           defaultRefereeFee: row.default_referee_fee ?? 0,
+          currentSeason: Number(row.current_season) || fallbackSeason(),
+          seasonStartedOn: row.season_started_on || "",
         });
       }
     } catch (e) {
@@ -204,11 +216,32 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
         })
         .eq("id", 1);
       if (error) throw error;
-      setClubSettings(form);
+      setClubSettings((prev) => ({ ...prev, ...form }));
       return null;
     } catch (e) {
       setSaveError(e.message || "Something went wrong. Please try again.");
       return e.message || "Could not save settings.";
+    }
+  }
+
+  // The yearly rollover (Settings -> Start new season). All of it happens in
+  // one database call, after a backup: see start_new_season() in
+  // migrations/2026-12-season-rollover.sql.
+  async function startNewSeason({ season, tierFees, overrides, staffTeams: newStaffTeams, clearDivisionLabels }) {
+    setSaveError("");
+    try {
+      const { data, error } = await supabase.rpc("start_new_season", {
+        p_season: season,
+        p_tier_fees: tierFees,
+        p_overrides: overrides,
+        p_staff_teams: newStaffTeams,
+        p_clear_division_labels: clearDivisionLabels,
+      });
+      if (error) throw error;
+      await Promise.all([loadClubSettings(), loadTiers(), loadPlayers(), loadStaffTeams(), loadDivisionLabels(), loadBackups()]);
+      return { data };
+    } catch (e) {
+      return { error: e.message || "Could not start the new season." };
     }
   }
 
@@ -822,19 +855,20 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
   const ageGroups = useMemo(() => {
     const set = new Set();
-    players.forEach((p) => set.add(p.ageGroupOverride || computeAgeGroup(p.dob)));
+    players.forEach((p) => set.add(p.ageGroupOverride || computeAgeGroup(p.dob, currentSeason)));
     return ["All", ...sortAgeGroups(Array.from(set))];
-  }, [players]);
+  }, [players, currentSeason]);
 
   const enriched = useMemo(() => {
+    const today = new Date();
     return players.map((p) => {
-      const fin = playerFinance(p, tiers);
-      const status = complianceStatus(p, tiers);
-      const reason = complianceReason(p, tiers);
-      const ageGroup = p.ageGroupOverride || computeAgeGroup(p.dob);
+      const fin = playerFinance(p, tiers, today, seasonInfo);
+      const status = complianceStatus(p, tiers, today, seasonInfo);
+      const reason = complianceReason(p, tiers, today, seasonInfo);
+      const ageGroup = p.ageGroupOverride || computeAgeGroup(p.dob, currentSeason);
       return { ...p, ...fin, status, reason, ageGroup };
     });
-  }, [players, tiers]);
+  }, [players, tiers, seasonInfo, currentSeason]);
 
   const playerStats = useMemo(() => aggregatePlayerStats(allSquadRows, enriched), [allSquadRows, enriched]);
 
@@ -1049,12 +1083,12 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
   async function saveTier(form) {
     setSaveError("");
-    const payload = toDbTier(form);
+    const payload = toDbTier(form, currentSeason);
     try {
       if (form.id) {
         const { error } = await supabase.from("tiers").update(payload).eq("id", form.id);
         if (error) throw error;
-        setTiers((prev) => prev.map((t) => (t.id === form.id ? { ...t, ...form, monthlyFee: Number(form.monthlyFee) } : t)));
+        setTiers((prev) => prev.map((t) => (t.id === form.id ? { ...t, ...form, monthlyFee: payload.monthly_fee, seasonFees: payload.season_fees } : t)));
       } else {
         const { data: inserted, error } = await supabase.from("tiers").insert(payload).select().single();
         if (error) throw error;
@@ -1448,6 +1482,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
         {tab === "subscriptions" && (
           <SubscriptionsView
+            currentSeason={currentSeason}
             enriched={visiblePlayers}
             tiers={tiers}
             includeInactive={includeInactive}
@@ -1486,7 +1521,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
           />
         )}
 
-        {tab === "store" && <StoreView role={role} />}
+        {tab === "store" && <StoreView currentSeason={currentSeason} role={role} />}
         {tab === "supporters" && <SupportersView clubSettings={clubSettings} />}
 
         {tab === "assets" && (
@@ -1553,6 +1588,8 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
           <SettingsView
             clubSettings={clubSettings}
             onSave={saveClubSettings}
+            canStartSeason={role === "admin"}
+            onStartSeason={() => setStartingSeason(true)}
             leagueSources={leagueSources}
             onAddLeagueSource={() => setEditingLeagueSource("new")}
             onEditLeagueSource={(s) => setEditingLeagueSource(s)}
@@ -1605,6 +1642,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
         <PlayerModal
           player={editingPlayer === "new" ? null : editingPlayer}
           tiers={tiers}
+          currentSeason={currentSeason}
           onClose={() => setEditingPlayer(null)}
           onSave={savePlayer}
           onDelete={deletePlayer}
@@ -1629,6 +1667,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
 
       {managingTiers && (
         <TierManagerModal
+          currentSeason={currentSeason}
           tiers={tiers}
           onClose={() => setManagingTiers(false)}
           onAdd={() => setEditingTier("new")}
@@ -1636,8 +1675,22 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
         />
       )}
 
+      {startingSeason && (
+        <SeasonRolloverModal
+          currentSeason={currentSeason}
+          players={enriched}
+          tiers={tiers}
+          staffList={staffList}
+          staffTeams={staffTeams}
+          divisionLabelCount={divisionLabels.length}
+          onClose={() => setStartingSeason(false)}
+          onConfirm={startNewSeason}
+        />
+      )}
+
       {editingTier && (
         <TierModal
+          currentSeason={currentSeason}
           tier={editingTier === "new" ? null : editingTier}
           onClose={() => setEditingTier(null)}
           onSave={saveTier}

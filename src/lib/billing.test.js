@@ -8,6 +8,8 @@ import {
   buildActiveSegments,
   monthHasActiveOverlap,
   totalSeasonMonthsDue,
+  feeForSeason,
+  suggestNextOverride,
   playerFinance,
   complianceStatus,
   yearsOfService,
@@ -20,27 +22,141 @@ import {
 const TODAY = new Date(Date.UTC(2026, 6, 10)); // 10 July 2026 (month is 0-indexed: 6 = July)
 const TODAY_OCT = new Date(Date.UTC(2026, 9, 1)); // 1 October 2026 - past the Aug 31 age-group cutoff
 
-describe("computeAgeGroup", () => {
-  it("computes the right U-group before the Aug 31 cutoff", () => {
+describe("computeAgeGroup - age on 31 August of the season", () => {
+  it("uses the age a player is on 31 August of the season", () => {
+    // 12 in January, turns 13 in April -> 13 by 31 Aug -> U14
+    expect(computeAgeGroup("2014-04-15", 2027)).toBe("U14");
+    // turns 13 in October -> still 12 on 31 Aug -> U12
+    expect(computeAgeGroup("2014-10-15", 2027)).toBe("U12");
+  });
+
+  it("treats 31 August and 1 September birthdays either side of the cutoff", () => {
+    expect(computeAgeGroup("2017-08-31", 2027)).toBe("U10");
+    expect(computeAgeGroup("2017-09-01", 2027)).toBe("U9");
+  });
+
+  it("only moves when the season changes, not with today's date", () => {
+    expect(computeAgeGroup("2017-05-01", 2026)).toBe("U9");
+    expect(computeAgeGroup("2017-05-01", 2027)).toBe("U10");
+  });
+
+  it("covers every group on the ladder", () => {
+    const season = 2027;
+    const born = (age) => `${season - age}-03-01`;
+    expect(computeAgeGroup(born(5), season)).toBe("U7");
+    expect(computeAgeGroup(born(7), season)).toBe("U7");
+    expect(computeAgeGroup(born(8), season)).toBe("U8");
+    expect(computeAgeGroup(born(9), season)).toBe("U9");
+    expect(computeAgeGroup(born(10), season)).toBe("U10");
+    expect(computeAgeGroup(born(11), season)).toBe("U12");
+    expect(computeAgeGroup(born(12), season)).toBe("U12");
+    expect(computeAgeGroup(born(13), season)).toBe("U14");
+    expect(computeAgeGroup(born(14), season)).toBe("U14");
+    expect(computeAgeGroup(born(15), season)).toBe("U16");
+    expect(computeAgeGroup(born(16), season)).toBe("U16");
+    expect(computeAgeGroup(born(17), season)).toBe("U18");
+    expect(computeAgeGroup(born(18), season)).toBe("U18");
+    expect(computeAgeGroup(born(19), season)).toBe("Seniors");
+    expect(computeAgeGroup(born(39), season)).toBe("Seniors");
+    expect(computeAgeGroup(born(40), season)).toBe("O40");
+  });
+
+  it("still accepts a date (uses its year as the season)", () => {
     expect(computeAgeGroup("2017-05-01", TODAY)).toBe("U9");
   });
 
-  it("bumps everyone up a group once the season's cutoff has passed", () => {
-    expect(computeAgeGroup("2017-05-01", TODAY_OCT)).toBe("U10");
-  });
-
-  it("returns Seniors for anyone 18 or older", () => {
-    expect(computeAgeGroup("2005-01-01", TODAY)).toBe("Seniors");
-  });
-
   it("returns Unassigned when there's no date of birth", () => {
-    expect(computeAgeGroup(null, TODAY)).toBe("Unassigned");
-    expect(computeAgeGroup(undefined, TODAY)).toBe("Unassigned");
+    expect(computeAgeGroup(null, 2026)).toBe("Unassigned");
+    expect(computeAgeGroup(undefined, 2026)).toBe("Unassigned");
   });
 
   it("returns Unassigned for an invalid or future date of birth", () => {
-    expect(computeAgeGroup("not-a-date", TODAY)).toBe("Unassigned");
-    expect(computeAgeGroup("2027-01-01", TODAY)).toBe("Unassigned");
+    expect(computeAgeGroup("not-a-date", 2026)).toBe("Unassigned");
+    expect(computeAgeGroup("2027-01-01", 2026)).toBe("Unassigned");
+  });
+});
+
+describe("suggestNextOverride", () => {
+  it("moves a one-year override up a year, keeping the same gap", () => {
+    // 9 in 2026 (real U9) playing in U10. 2027: real U10, plays as 11 -> U12.
+    expect(suggestNextOverride("U10", "2017-03-01", 2027)).toBe("U12");
+  });
+
+  it("clears the override once the player's real group catches up", () => {
+    // 10 in 2026 (real U10) playing up in U12. 2027: 11, real group U12 anyway.
+    expect(suggestNextOverride("U12", "2016-03-01", 2027)).toBe("");
+    // 13 in 2026 (real U14) playing down in U12. 2027: 14, plays as 13 -> U14 = real group.
+    expect(suggestNextOverride("U12", "2013-03-01", 2027)).toBe("");
+  });
+
+  it("keeps a bigger gap when there is one", () => {
+    // 16 in 2026 (real U16) playing down in U12 as a 12-year-old. 2027: plays as 13 -> U14 (real U18).
+    expect(suggestNextOverride("U12", "2010-03-01", 2027)).toBe("U14");
+  });
+
+  it("moves custom U-groups up to a real group", () => {
+    // 9 in 2026 playing as 'U11'. 2027: plays as 12 -> U12 (real U10).
+    expect(suggestNextOverride("U11", "2017-03-01", 2027)).toBe("U12");
+    // 10 in 2026 playing as 'U11'. 2027: real group U12 anyway -> cleared.
+    expect(suggestNextOverride("U11", "2016-03-01", 2027)).toBe("");
+  });
+
+  it("keeps non-U overrides as they are and ignores blanks", () => {
+    expect(suggestNextOverride("Seniors", "2009-03-01", 2027)).toBe("Seniors");
+    expect(suggestNextOverride("", "2009-03-01", 2027)).toBe("");
+  });
+});
+
+describe("feeForSeason", () => {
+  const tier = { id: "t", monthlyFee: 300, seasonFees: { 2026: 250, 2027: 300 } };
+  it("uses the season's own fee", () => {
+    expect(feeForSeason(tier, 2026)).toBe(250);
+    expect(feeForSeason(tier, 2027)).toBe(300);
+  });
+  it("uses the closest earlier fee for a later season, and the earliest for an earlier one", () => {
+    expect(feeForSeason(tier, 2028)).toBe(300);
+    expect(feeForSeason(tier, 2024)).toBe(250);
+  });
+  it("falls back to monthlyFee when no per-season fees exist", () => {
+    expect(feeForSeason({ monthlyFee: 120 }, 2026)).toBe(120);
+  });
+});
+
+describe("playerFinance - per-season fees and brought forward", () => {
+  const tiers = [{ id: "t1", name: "Junior", monthlyFee: 300, seasonFees: { 2026: 250, 2027: 300 } }];
+  const player = {
+    tierId: "t1",
+    joinDate: "2026-01-01",
+    statusLog: [],
+    payments: [
+      { amount: 1500, date: "2026-05-01" },
+      { amount: 300, date: "2026-12-20" },
+      { amount: 600, date: "2027-02-01" },
+    ],
+  };
+  const today = new Date(Date.UTC(2027, 2, 15)); // 15 March 2027
+
+  it("bills each season at its own fee", () => {
+    const fin = playerFinance(player, tiers, today, { current: 2027, startedOn: "2026-12-11" });
+    expect(fin.due).toBe(10 * 250 + 3 * 300);
+    expect(fin.paid).toBe(2400);
+    expect(fin.balance).toBe(10 * 250 + 3 * 300 - 2400);
+  });
+
+  it("splits brought forward from this season, using the season's start date for payments", () => {
+    const fin = playerFinance(player, tiers, today, { current: 2027, startedOn: "2026-12-11" });
+    expect(fin.broughtForward).toBe(2500 - 1500); // the 20 Dec payment counts as this season
+    expect(fin.seasonDue).toBe(900);
+    expect(fin.seasonPaid).toBe(900);
+    expect(fin.broughtForward + fin.seasonDue - fin.seasonPaid).toBe(fin.balance);
+    expect(fin.fee).toBe(300);
+  });
+
+  it("before the new season is started, everything is this season", () => {
+    const fin = playerFinance(player, tiers, new Date(Date.UTC(2026, 11, 1)), { current: 2026, startedOn: null });
+    expect(fin.broughtForward).toBe(0);
+    expect(fin.seasonDue).toBe(2500);
+    expect(fin.fee).toBe(250);
   });
 });
 

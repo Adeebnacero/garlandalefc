@@ -62,15 +62,20 @@ export function fromDbTier(row) {
   return {
     id: row.id,
     name: row.name || "",
-    monthlyFee: Number(row.monthly_fee) || 0,
+    monthlyFee: Number(row.monthly_fee) || 0, // the current season's fee
+    seasonFees: row.season_fees && typeof row.season_fees === "object" ? row.season_fees : {}, // { "2026": 250, ... }
     description: row.description || "",
   };
 }
 
-export function toDbTier(form) {
+// The fee typed in is the CURRENT season's fee: it's saved into that
+// season's slot of season_fees, leaving earlier seasons' fees alone.
+export function toDbTier(form, currentSeason) {
+  const fee = Number(form.monthlyFee) || 0;
   return {
     name: form.name || "",
-    monthly_fee: Number(form.monthlyFee) || 0,
+    monthly_fee: fee,
+    season_fees: { ...(form.seasonFees || {}), [String(currentSeason)]: fee },
     description: form.description || "",
   };
 }

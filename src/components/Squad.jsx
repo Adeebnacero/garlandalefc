@@ -282,7 +282,7 @@ export function SquadView({ filtered, ageGroups, ageFilter, setAgeFilter, status
 // in place either way.
 const PLAYER_APP_INVITE_ENABLED = true;
 
-export function PlayerModal({ player, tiers, onClose, onSave, onDelete, onManageTiers, onInvitePlayer, onListGuardians, onRemoveGuardian }) {
+export function PlayerModal({ player, tiers, currentSeason, onClose, onSave, onDelete, onManageTiers, onInvitePlayer, onListGuardians, onRemoveGuardian }) {
   const [form, setForm] = useState(() => ({
     id: player?.id || "",
     name: player?.name || "",
@@ -315,7 +315,7 @@ export function PlayerModal({ player, tiers, onClose, onSave, onDelete, onManage
     if (err) setRegNoError(err);
   }
 
-  const previewAgeGroup = form.ageGroupOverride || computeAgeGroup(form.dob);
+  const previewAgeGroup = form.ageGroupOverride || computeAgeGroup(form.dob, currentSeason);
 
   return (
     <div className="gfc-modal-backdrop" onClick={onClose}>
@@ -356,7 +356,7 @@ export function PlayerModal({ player, tiers, onClose, onSave, onDelete, onManage
               <input type="date" className="gfc-input" value={form.dob} onChange={(e) => update("dob", e.target.value)} />
             </div>
             <div className="gfc-field">
-              <label className="gfc-label">Age group {form.dob && <span style={{ color: T.inkSoft, fontWeight: 400, textTransform: "none" }}>(auto: {computeAgeGroup(form.dob)})</span>}</label>
+              <label className="gfc-label">Age group {form.dob && <span style={{ color: T.inkSoft, fontWeight: 400, textTransform: "none" }}>(auto: {computeAgeGroup(form.dob, currentSeason)})</span>}</label>
               <input className="gfc-input" placeholder="Override e.g. U11" value={form.ageGroupOverride} onChange={(e) => update("ageGroupOverride", e.target.value)} />
             </div>
           </div>
