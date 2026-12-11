@@ -2,7 +2,7 @@
 
 A single-user (Chairman-only, no login) club management app: player roster,
 age groups, subscription tracking, compliance status, matchday squad
-selection with a printable official team sheet, kit/stock tracking, and
+selection with a printable official team sheet, and
 WhatsApp/SMS message triggers — backed by a free Supabase (Postgres)
 database instead of local in-app storage.
 
@@ -22,7 +22,7 @@ database instead of local in-app storage.
    `inventory_items`, and `issued_items` tables, sets up permissive access
    policies (since there's no login screen), and adds a few sample players
    and stock items so you can see the app working immediately. Delete the
-   samples from the Squad and Kit tabs once you're ready to add real data.
+   sample players from the Squad tab once you're ready to add real data.
 
 ## 3. Get your API keys
 
@@ -204,10 +204,24 @@ Once it works locally, you can deploy it for free on **Vercel** or
   LFA format), pre-filled with your players, jersey numbers, and reg
   numbers. The referee/score/signature sections are left blank for matchday,
   as they always are on the paper original.
-- **Kit & Stock** — track inventory (jerseys, tracksuits, etc.) and what's
-  currently issued to which player, with stock levels adjusting
-  automatically as you issue and return items.
 - **Messages** — WhatsApp/SMS link generation, unchanged from before.
+
+## Fixtures create Matchday entries automatically (November 2026)
+
+Importing the federation spreadsheet (or adding a fixture by hand) in the **Fixtures** tab now creates each new fixture's **Matchday** entry straight away, with no need to tick fixtures in "Create from Fixtures" any more.
+
+**Setting it up:** run `migrations/2026-11-fixtures-auto-matchday.sql` in the Supabase SQL Editor (safe to run more than once), then deploy this app.
+
+- **New fixture:** gets a Matchday entry with the opponent, date, kickoff, venue, home/away, age group, division and location filled in. Everything else stays blank for the coach, as before.
+- **Changed fixture** (a re-import with a new time or venue, or an edit): the same basic fields update on its Matchday entry. The squad, scores, officials and comments are never touched, and a location set on Matchday is kept.
+- **Deleted fixture:** its Matchday entry and any squad picked for it are deleted too. The Fixtures tab asks you to confirm first.
+- **Going forward only:** fixtures that were already on file before this change don't get an entry automatically. "Create from Fixtures" on the Matchday tab still does that by hand.
+- **Works for Treasurers too:** the database does it, so it works whoever imports.
+- **Backups:** restoring a backup brings Matchday back exactly as it was in the backup and doesn't add anything extra.
+
+## Kit tab removed (November 2026)
+
+The Kit tab is gone from the menu. Its tables (`inventory_items`, `issued_items`) are still in the database and in backups, untouched, in case the records are wanted later.
 
 ## Club calendar (October 2026)
 
@@ -253,11 +267,23 @@ in by hand on the day.
 
 ## A note on security
 
-There's no login screen by design — this is built for a single trusted user
-(the Chairman) rather than multiple staff accounts. That means anyone who
-has your app's URL *and* both env values could read/write the data — there's
-no per-user lock. Keep the `.env` values and (if deployed) the app URL
-private, the same way you'd treat a shared spreadsheet link. If down the
-line you want specific staff to log in with their own accounts and
-permissions, Supabase supports that (Auth + refined RLS policies) — just
-let me know and that can be layered on top of this without starting over.
+Staff sign in with their own accounts, and access is enforced by the
+database (Row Level Security), not by the app's menus. The public
+`anon` key in `.env` is safe to ship - it grants nothing on its own.
+
+Security fixes applied in November 2026 (see `migrations/2026-11-*.sql`
+and `SECURITY-CHANGES-2026-11.md`):
+
+- Only an Admin or Chairman can create, change or remove staff accounts,
+  and nobody can change their own role.
+- Restore is safe: it takes a `pre-restore` backup first, never deletes
+  parent links, read receipts or messages, and keeps money received online.
+- `send-email` is limited to Admin/Chairman/Treasurer, to addresses on file,
+  with sender details from Club Settings.
+- `invite-player`: coaches only for their own teams and the email on the
+  player's record; parents are told when a login is added.
+- Parents can only change contact details on their child's record.
+- `fetch-league-tables` only runs with the Vault secret sent by the weekly job.
+
+Deploy Edge Functions only from this repo's current versions, and never
+re-introduce the old `staff_all` policy or the old restore function.

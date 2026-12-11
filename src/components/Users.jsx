@@ -41,7 +41,7 @@ export function UsersView({ staffList, onInvite, onRemove, busy, message, staffT
             <select className="gfc-select" value={role} onChange={(e) => setRole(e.target.value)}>
               <option value="admin">Admin (full access)</option>
               <option value="treasurer">Treasurer (financial only)</option>
-              <option value="coach">Coach (squad/matchday/kit only)</option>
+              <option value="coach">Coach (squad/matchday only)</option>
               <option value="referee">Referee (fixtures only)</option>
               <option value="chairman">Chairman (full access, same as Admin)</option>
             </select>

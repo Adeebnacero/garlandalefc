@@ -10,8 +10,6 @@ import {
   toDbTier,
   fromDbMatch,
   toDbMatch,
-  fromDbItem,
-  toDbItem,
   fromDbAsset,
   toDbAsset,
   fromDbFinanceEntry,
@@ -41,7 +39,6 @@ import { SquadView, PlayerModal } from "./components/Squad.jsx";
 import { SubscriptionsView, LedgerModal, TierManagerModal, TierModal } from "./components/Subscriptions.jsx";
 import { MessagesView } from "./components/Messages.jsx";
 import { MatchdayView, MatchModal } from "./components/Matchday.jsx";
-import { KitView, ItemModal } from "./components/Kit.jsx";
 import { AssetsView, AssetModal } from "./components/Assets.jsx";
 import { FinanceView, FinanceEntryModal } from "./components/Finance.jsx";
 import { BackupsView } from "./components/Backups.jsx";
@@ -71,7 +68,6 @@ const CLUB_OPS_NAV = [
   { id: "matchday", label: "Matchday", icon: "⚽", roles: ["admin", "coach"] },
   { id: "fixtures", label: "Fixtures", icon: "📋", roles: ["admin", "treasurer", "coach", "referee"] },
   { id: "calendar", label: "Calendar", icon: "📅", roles: ["admin", "treasurer", "coach", "referee"] },
-  { id: "kit", label: "Kit", icon: "▦", roles: ["admin", "coach"] },
   { id: "store", label: "Store", icon: "🛍", roles: ["admin", "treasurer"] },
 ];
 
@@ -116,9 +112,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
   const [activeMatchId, setActiveMatchId] = useState(null);
   const [editingMatch, setEditingMatch] = useState(null); // match object or "new" or null
 
-  const [inventory, setInventory] = useState([]);
-  const [issuedItems, setIssuedItems] = useState([]);
-  const [editingItem, setEditingItem] = useState(null); // inventory item or "new" or null
 
   const [assets, setAssets] = useState([]);
   const [editingAsset, setEditingAsset] = useState(null); // club asset or "new" or null
@@ -253,20 +246,36 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     }
   }, []);
 
+  // Adding, changing or deleting a fixture creates, refreshes or deletes
+  // its Matchday entry in the database itself (trigger in
+  // migrations/2026-11-fixtures-auto-matchday.sql), so after any fixture
+  // write the Matchday list just needs reloading. Treasurers can't see
+  // Matchday, so there's nothing to reload for them.
+  const canSeeMatchday = role === "admin" || role === "coach";
+  async function reloadMatchdayAfterFixtureChange() {
+    if (canSeeMatchday) await loadMatches();
+  }
+
   // Upserts every imported row against the (opponent, match_date,
   // division_key) unique constraint - re-importing an overlapping date
   // range updates existing rows (in case a time/venue genuinely changed)
-  // rather than creating duplicates.
+  // rather than creating duplicates. Each brand new fixture gets a
+  // Matchday entry automatically; `added` counts those.
   async function importFixtures(rows) {
-    if (!rows || rows.length === 0) return { success: true };
+    if (!rows || rows.length === 0) return { success: true, added: 0, updated: 0 };
     try {
+      const fixtureKey = (opponent, matchDate, divisionKey) => `${opponent}|${matchDate}|${divisionKey}`;
+      const existingKeys = new Set(fixtures.map((f) => fixtureKey(f.opponent, f.matchDate, f.divisionKey)));
       const payload = rows.map((f) => ({ ...toDbFixture(f), updated_at: new Date().toISOString() }));
       const { error } = await supabase
         .from("fixtures")
         .upsert(payload, { onConflict: "opponent,match_date,division_key" });
       if (error) throw error;
+      const importedKeys = new Set(payload.map((r) => fixtureKey(r.opponent, r.match_date, r.division_key)));
+      const added = [...importedKeys].filter((k) => !existingKeys.has(k)).length;
       await loadFixtures();
-      return { success: true };
+      await reloadMatchdayAfterFixtureChange();
+      return { success: true, added, updated: importedKeys.size - added };
     } catch (e) {
       return { error: e.message || "Could not import those fixtures." };
     }
@@ -293,7 +302,8 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
           venue: f.venue || "",
           home_away: f.homeAway || "H",
           age_group: f.squadAgeGroup || "",
-          division: f.divisionKey || "",
+          // "manual:<age group>" is an internal key, not a real division.
+          division: f.divisionKey && !f.divisionKey.startsWith("manual:") ? f.divisionKey : "",
         };
         if (existing) {
           // A location is only copied onto an existing Matchday entry if
@@ -375,6 +385,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
       }
       await loadFixtures();
       await loadRefereeAppointments();
+      await reloadMatchdayAfterFixtureChange();
       return { success: true };
     } catch (e) {
       return { error: e.message || "Could not save that fixture." };
@@ -387,6 +398,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
       const { error } = await supabase.from("fixtures").delete().eq("id", id);
       if (error) throw error;
       await loadFixtures();
+      await reloadMatchdayAfterFixtureChange();
       return { success: true };
     } catch (e) {
       return { error: e.message || "Could not delete that fixture." };
@@ -703,36 +715,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     }
   }, []);
 
-  const loadKit = useCallback(async () => {
-    try {
-      const { data: items, error: itemsErr } = await supabase.from("inventory_items").select("*").order("name");
-      if (itemsErr) throw itemsErr;
-      setInventory((items || []).map(fromDbItem));
-
-      const { data: issued, error: issuedErr } = await supabase
-        .from("issued_items")
-        .select("*, players(*), inventory_items(*)")
-        .order("date_issued", { ascending: false });
-      if (issuedErr) throw issuedErr;
-      setIssuedItems(
-        (issued || []).map((r) => ({
-          id: r.id,
-          playerId: r.player_id,
-          itemId: r.item_id,
-          size: r.size || "",
-          quantity: r.quantity || 1,
-          dateIssued: r.date_issued || "",
-          dateReturned: r.date_returned || "",
-          notes: r.notes || "",
-          playerName: r.players ? r.players.name : "Unknown player",
-          itemName: r.inventory_items ? r.inventory_items.name : "Unknown item",
-        }))
-      );
-    } catch (e) {
-      setLoadError((prev) => prev || e.message || "Could not load kit records.");
-    }
-  }, []);
-
   const loadAssets = useCallback(async () => {
     try {
       const { data: rows, error } = await supabase.from("club_assets").select("*").order("name");
@@ -816,7 +798,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
   useEffect(() => {
     loadPlayers();
     loadMatches();
-    loadKit();
     loadTiers();
     loadBackups();
     loadClubSettings();
@@ -833,7 +814,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     loadRefereeAppointments();
     loadNotices();
     loadStaffTeams();
-  }, [loadPlayers, loadMatches, loadKit, loadTiers, loadBackups, loadClubSettings, loadStaffList, loadDivisionLabels, loadAssets, loadFinanceEntries, loadReminderBatch, loadAuditLog, loadAllSquadStats, loadLeagueSources, loadLeagueStandings, loadFixtures, loadRefereeAppointments, loadNotices, loadStaffTeams]);
+  }, [loadPlayers, loadMatches, loadTiers, loadBackups, loadClubSettings, loadStaffList, loadDivisionLabels, loadAssets, loadFinanceEntries, loadReminderBatch, loadAuditLog, loadAllSquadStats, loadLeagueSources, loadLeagueStandings, loadFixtures, loadRefereeAppointments, loadNotices, loadStaffTeams]);
 
   useEffect(() => {
     if (activeMatchId) loadMatchSquad(activeMatchId);
@@ -1098,39 +1079,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     setEditingTier(null);
   }
 
-  /* ----- Kit CRUD ----- */
-
-  async function saveItem(form) {
-    setSaveError("");
-    const payload = toDbItem(form);
-    try {
-      if (form.id) {
-        const { error } = await supabase.from("inventory_items").update(payload).eq("id", form.id);
-        if (error) throw error;
-        setInventory((prev) => prev.map((i) => (i.id === form.id ? { ...i, ...form, quantityOnHand: Number(form.quantityOnHand) } : i)));
-      } else {
-        const { data: inserted, error } = await supabase.from("inventory_items").insert(payload).select().single();
-        if (error) throw error;
-        setInventory((prev) => [...prev, fromDbItem(inserted)]);
-      }
-      setEditingItem(null);
-    } catch (e) {
-      setSaveError(e.message || "Something went wrong. Please try again.");
-    }
-  }
-
-  async function deleteItem(id) {
-    setSaveError("");
-    try {
-      const { error } = await supabase.from("inventory_items").delete().eq("id", id);
-      if (error) throw error;
-      setInventory((prev) => prev.filter((i) => i.id !== id));
-    } catch (e) {
-      setSaveError(e.message || "Something went wrong. Please try again.");
-    }
-    setEditingItem(null);
-  }
-
   async function saveAsset(form) {
     setSaveError("");
     const payload = toDbAsset(form);
@@ -1235,49 +1183,10 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     setEditingLeagueSource(null);
   }
 
-  async function issueItem({ playerId, itemId, size, quantity, dateIssued, notes }) {
-    setSaveError("");
-    try {
-      const item = inventory.find((i) => i.id === itemId);
-      const { data: inserted, error } = await supabase
-        .from("issued_items")
-        .insert({ player_id: playerId, item_id: itemId, size, quantity, date_issued: dateIssued, notes })
-        .select()
-        .single();
-      if (error) throw error;
-      const { error: updErr } = await supabase
-        .from("inventory_items")
-        .update({ quantity_on_hand: Math.max(0, (item?.quantityOnHand || 0) - Number(quantity)) })
-        .eq("id", itemId);
-      if (updErr) throw updErr;
-      await Promise.all([loadKit()]);
-    } catch (e) {
-      setSaveError(e.message || "Something went wrong. Please try again.");
-    }
-  }
-
-  async function returnItem(issuedId) {
-    setSaveError("");
-    try {
-      const row = issuedItems.find((r) => r.id === issuedId);
-      const { error } = await supabase.from("issued_items").update({ date_returned: todayISO() }).eq("id", issuedId);
-      if (error) throw error;
-      if (row) {
-        const item = inventory.find((i) => i.id === row.itemId);
-        if (item) {
-          await supabase.from("inventory_items").update({ quantity_on_hand: (item.quantityOnHand || 0) + row.quantity }).eq("id", item.id);
-        }
-      }
-      await loadKit();
-    } catch (e) {
-      setSaveError(e.message || "Something went wrong. Please try again.");
-    }
-  }
-
   /* ----- Backups ----- */
 
   async function reloadEverything() {
-    await Promise.all([loadPlayers(), loadMatches(), loadKit(), loadTiers()]);
+    await Promise.all([loadPlayers(), loadMatches(), loadTiers()]);
   }
 
   async function runManualBackup() {
@@ -1580,18 +1489,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
         {tab === "store" && <StoreView role={role} />}
         {tab === "supporters" && <SupportersView clubSettings={clubSettings} />}
 
-        {tab === "kit" && (
-          <KitView
-            inventory={inventory}
-            issuedItems={issuedItems}
-            enriched={enriched}
-            onAddItem={() => setEditingItem("new")}
-            onEditItem={(i) => setEditingItem(i)}
-            onIssue={issueItem}
-            onReturn={returnItem}
-          />
-        )}
-
         {tab === "assets" && (
           <AssetsView
             assets={assets}
@@ -1756,15 +1653,6 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
           onClose={() => setEditingMatch(null)}
           onSave={saveMatch}
           onDelete={deleteMatch}
-        />
-      )}
-
-      {editingItem && (
-        <ItemModal
-          item={editingItem === "new" ? null : editingItem}
-          onClose={() => setEditingItem(null)}
-          onSave={saveItem}
-          onDelete={deleteItem}
         />
       )}
 
