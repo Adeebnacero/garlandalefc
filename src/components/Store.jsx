@@ -171,7 +171,7 @@ function Toast({ message }) {
 
 /* ================================ Main view ================================ */
 
-export function StoreView({ role }) {
+export function StoreView({ role, currentSeason }) {
   const [tab, setTab] = useState("products");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -323,7 +323,7 @@ export function StoreView({ role }) {
           <div className="st-hint" style={{ marginTop: 10 }}>Products appear in the shop in this order. Use the arrows to move them.</div>
         </>
       ) : tab === "orders" ? (
-        <OrdersPanel products={products} onStockChanged={refresh} showToast={showToast} />
+        <OrdersPanel currentSeason={currentSeason} products={products} onStockChanged={refresh} showToast={showToast} />
       ) : (
         <SettingsPanel settings={settings} onSaved={(row) => { setSettings(row); showToast("Store settings saved"); }} />
       )}
@@ -798,7 +798,7 @@ function PlayerCell({ who }) {
   return <span className="st-muted">Not recorded</span>;
 }
 
-function OrdersPanel({ products, onStockChanged, showToast }) {
+function OrdersPanel({ products, onStockChanged, showToast, currentSeason }) {
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState({ q: "", status: "open", period: "all" });
@@ -821,10 +821,10 @@ function OrdersPanel({ products, onStockChanged, showToast }) {
     loadSquadForOrders()
       .then((rows) => setSquad(rows.map((r) => ({
         id: r.id, name: r.name, guardianPhone: r.guardian_phone,
-        ageGroup: r.age_group_override || computeAgeGroup(r.dob),
+        ageGroup: r.age_group_override || computeAgeGroup(r.dob, currentSeason),
       }))))
       .catch(() => setSquad([]));
-  }, []);
+  }, [currentSeason]);
 
   const today = todayISO();
   const byPhone = useMemo(() => playersByGuardianPhone(squad), [squad]);

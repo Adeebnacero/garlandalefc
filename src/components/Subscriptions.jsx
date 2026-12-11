@@ -3,10 +3,11 @@ import { T } from "../theme.js";
 import { fmtMoney, fmtDate, todayISO } from "../lib/format.js";
 import { Badge, InactiveToggle, usePagination, Pagination } from "./shared.jsx";
 
-export function SubscriptionsView({ enriched, tiers, includeInactive, setIncludeInactive, onOpenLedger, onManageTiers }) {
+export function SubscriptionsView({ enriched, tiers, includeInactive, setIncludeInactive, onOpenLedger, onManageTiers, currentSeason }) {
   const sorted = [...enriched].sort((a, b) => b.balance - a.balance);
-  const totalDue = enriched.reduce((s, p) => s + p.due, 0);
-  const totalPaid = enriched.reduce((s, p) => s + p.paid, 0);
+  const totalBroughtForward = enriched.reduce((s, p) => s + Math.max(0, p.broughtForward || 0), 0);
+  const totalSeasonDue = enriched.reduce((s, p) => s + (p.seasonDue || 0), 0);
+  const totalSeasonPaid = enriched.reduce((s, p) => s + (p.seasonPaid || 0), 0);
   const totalOutstanding = enriched.reduce((s, p) => s + Math.max(0, p.balance), 0);
 
   const { page, setPage, totalPages, pageItems } = usePagination(sorted, { pageSize: 15, resetKey: includeInactive });
@@ -16,7 +17,7 @@ export function SubscriptionsView({ enriched, tiers, includeInactive, setInclude
       <div className="gfc-topbar">
         <div>
           <div className="gfc-page-title gfc-display">Subscriptions</div>
-          <div className="gfc-page-sub">Season runs January–October · fees, payments, and running balances</div>
+          <div className="gfc-page-sub">{currentSeason} season · runs January–October · balances from earlier seasons are brought forward</div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <InactiveToggle includeInactive={includeInactive} setIncludeInactive={setIncludeInactive} />
@@ -24,16 +25,21 @@ export function SubscriptionsView({ enriched, tiers, includeInactive, setInclude
         </div>
       </div>
 
-      <div className="gfc-stat-row">
+      <div className="gfc-stat-row" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+        <div className="gfc-stat">
+          <div className="gfc-stat-accent" style={{ background: T.gold }} />
+          <div className="gfc-stat-label">Brought forward from {currentSeason - 1}</div>
+          <div className="gfc-stat-value gfc-mono">{fmtMoney(totalBroughtForward)}</div>
+        </div>
         <div className="gfc-stat">
           <div className="gfc-stat-accent" style={{ background: T.indigo }} />
-          <div className="gfc-stat-label">Total billed to date</div>
-          <div className="gfc-stat-value gfc-mono">{fmtMoney(totalDue)}</div>
+          <div className="gfc-stat-label">{currentSeason} fees billed</div>
+          <div className="gfc-stat-value gfc-mono">{fmtMoney(totalSeasonDue)}</div>
         </div>
         <div className="gfc-stat">
           <div className="gfc-stat-accent" style={{ background: T.green }} />
-          <div className="gfc-stat-label">Total collected</div>
-          <div className="gfc-stat-value gfc-mono">{fmtMoney(totalPaid)}</div>
+          <div className="gfc-stat-label">Collected this season</div>
+          <div className="gfc-stat-value gfc-mono">{fmtMoney(totalSeasonPaid)}</div>
         </div>
         <div className="gfc-stat">
           <div className="gfc-stat-accent" style={{ background: T.danger }} />
@@ -59,8 +65,9 @@ export function SubscriptionsView({ enriched, tiers, includeInactive, setInclude
                 <th>Player</th>
                 <th>Age group</th>
                 <th>Tier</th>
-                <th>Billed to date</th>
-                <th>Paid</th>
+                <th>Brought forward</th>
+                <th>{currentSeason} fees</th>
+                <th>Paid this season</th>
                 <th>Balance</th>
                 <th>Status</th>
                 <th></th>
@@ -72,8 +79,9 @@ export function SubscriptionsView({ enriched, tiers, includeInactive, setInclude
                   <td style={{ fontWeight: 600 }}>{p.name}</td>
                   <td><span className="gfc-agepill">{p.ageGroup}</span></td>
                   <td>{p.tierName ? `${p.tierName} (${fmtMoney(p.fee)}/mo)` : <span style={{ color: T.amber, fontWeight: 700 }}>No tier set</span>}</td>
-                  <td className="gfc-mono">{fmtMoney(p.due)}</td>
-                  <td className="gfc-mono">{fmtMoney(p.paid)}</td>
+                  <td className="gfc-mono" style={{ color: p.broughtForward > 0 ? T.danger : p.broughtForward < 0 ? T.green : T.inkSoft }}>{fmtMoney(p.broughtForward)}</td>
+                  <td className="gfc-mono">{fmtMoney(p.seasonDue)}</td>
+                  <td className="gfc-mono">{fmtMoney(p.seasonPaid)}</td>
                   <td className="gfc-mono" style={{ fontWeight: 700, color: p.balance > 0 ? T.danger : T.green }}>
                     {fmtMoney(p.balance)}
                   </td>
@@ -133,18 +141,22 @@ export function LedgerModal({ player, onClose, onAddPayment, onRemovePayment, on
           </div>
         )}
 
-        <div className="gfc-stat-row" style={{ marginBottom: 18, gridTemplateColumns: "repeat(3, 1fr)" }}>
+        <div className="gfc-stat-row" style={{ marginBottom: 18, gridTemplateColumns: "repeat(4, 1fr)" }}>
           <div className="gfc-stat" style={{ padding: "12px 14px" }}>
-            <div className="gfc-stat-label">Billed</div>
-            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 18 }}>{fmtMoney(player.due)}</div>
+            <div className="gfc-stat-label">Brought forward</div>
+            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 17 }}>{fmtMoney(player.broughtForward)}</div>
           </div>
           <div className="gfc-stat" style={{ padding: "12px 14px" }}>
-            <div className="gfc-stat-label">Paid</div>
-            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 18 }}>{fmtMoney(player.paid)}</div>
+            <div className="gfc-stat-label">{player.season} fees</div>
+            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 17 }}>{fmtMoney(player.seasonDue)}</div>
+          </div>
+          <div className="gfc-stat" style={{ padding: "12px 14px" }}>
+            <div className="gfc-stat-label">Paid this season</div>
+            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 17 }}>{fmtMoney(player.seasonPaid)}</div>
           </div>
           <div className="gfc-stat" style={{ padding: "12px 14px" }}>
             <div className="gfc-stat-label">Balance</div>
-            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 18, color: player.balance > 0 ? T.danger : T.green }}>{fmtMoney(player.balance)}</div>
+            <div className="gfc-stat-value gfc-mono" style={{ fontSize: 17, color: player.balance > 0 ? T.danger : T.green }}>{fmtMoney(player.balance)}</div>
           </div>
         </div>
 
@@ -198,7 +210,7 @@ export function LedgerModal({ player, onClose, onAddPayment, onRemovePayment, on
   );
 }
 
-export function TierManagerModal({ tiers, onClose, onAdd, onEdit }) {
+export function TierManagerModal({ tiers, onClose, onAdd, onEdit, currentSeason }) {
   return (
     <div className="gfc-modal-backdrop" onClick={onClose}>
       <div className="gfc-modal" onClick={(e) => e.stopPropagation()}>
@@ -209,6 +221,9 @@ export function TierManagerModal({ tiers, onClose, onAdd, onEdit }) {
 
         <div style={{ marginBottom: 14 }}>
           <button className="gfc-btn gfc-btn-primary gfc-btn-sm" onClick={onAdd}>+ Add tier</button>
+          <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 8 }}>
+            Fees shown are for the {currentSeason} season. Changing one doesn't change what earlier seasons were billed at; next season's fees are set when you start it in Settings.
+          </div>
         </div>
 
         {tiers.length === 0 ? (
@@ -242,11 +257,12 @@ export function TierManagerModal({ tiers, onClose, onAdd, onEdit }) {
 }
 
 
-export function TierModal({ tier, onClose, onSave, onDelete }) {
+export function TierModal({ tier, onClose, onSave, onDelete, currentSeason }) {
   const [form, setForm] = useState(() => ({
     id: tier?.id || "",
     name: tier?.name || "",
     monthlyFee: tier?.monthlyFee ?? 300,
+    seasonFees: tier?.seasonFees || {},
     description: tier?.description || "",
   }));
 
@@ -273,7 +289,7 @@ export function TierModal({ tier, onClose, onSave, onDelete }) {
             <input className="gfc-input" placeholder="e.g. Standard, Sibling discount" value={form.name} onChange={(e) => update("name", e.target.value)} required />
           </div>
           <div className="gfc-field">
-            <label className="gfc-label">Monthly fee (R)</label>
+            <label className="gfc-label">Monthly fee for {currentSeason} (R)</label>
             <input type="number" min="0" step="any" className="gfc-input" value={form.monthlyFee} onChange={(e) => update("monthlyFee", e.target.value)} />
           </div>
           <div className="gfc-field">

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { T } from "../theme.js";
+import { fmtDate } from "../lib/format.js";
 
-export function SettingsView({ clubSettings, onSave, leagueSources, onAddLeagueSource, onEditLeagueSource }) {
+export function SettingsView({ clubSettings, onSave, leagueSources, onAddLeagueSource, onEditLeagueSource, canStartSeason, onStartSeason }) {
   const [form, setForm] = useState(clubSettings);
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
@@ -28,6 +29,26 @@ export function SettingsView({ clubSettings, onSave, leagueSources, onAddLeagueS
           <div className="gfc-page-title gfc-display">Settings</div>
           <div className="gfc-page-sub">Email sender details and invoice/statement defaults</div>
         </div>
+      </div>
+
+      <div className="gfc-panel" style={{ padding: 20, marginBottom: 18, display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div className="gfc-panel-title" style={{ marginBottom: 4 }}>Season</div>
+          <div style={{ fontSize: 13 }}>
+            Current season: <strong>{clubSettings.currentSeason}</strong>
+            {clubSettings.seasonStartedOn ? <span style={{ color: T.inkSoft }}> · started {fmtDate(clubSettings.seasonStartedOn)}</span> : null}
+          </div>
+          <div style={{ fontSize: 11.5, color: T.inkSoft, marginTop: 4 }}>
+            Age groups go by each player's age on 31 August of the season. They only move up when a new season is started.
+          </div>
+        </div>
+        {canStartSeason ? (
+          <button type="button" className="gfc-btn gfc-btn-primary" onClick={onStartSeason}>
+            Start {clubSettings.currentSeason + 1} season…
+          </button>
+        ) : (
+          <div style={{ fontSize: 11.5, color: T.inkSoft, maxWidth: 220 }}>An Admin or the Chairman starts each new season.</div>
+        )}
       </div>
 
       <div style={{ background: T.amberSoft, border: `1px solid ${T.gold}`, borderRadius: 10, padding: "12px 16px", fontSize: 12.5, color: "#7a5410", marginBottom: 20 }}>

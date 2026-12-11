@@ -63,11 +63,16 @@ export function generateStatementPDF(player, clubSettings) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(28, 23, 48);
-  const payments = [...(player.payments || [])].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  // Only this season's payments are listed; earlier ones are already in
+  // the brought-forward balance.
+  const since = player.seasonStartedOn || "";
+  const payments = [...(player.payments || [])]
+    .filter((p) => !since || String(p.date || "").slice(0, 10) >= since)
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   if (payments.length === 0) {
     y += 18;
     doc.setTextColor(90, 84, 112);
-    doc.text("No payments recorded yet.", margin + 8, y);
+    doc.text("No payments recorded this season yet.", margin + 8, y);
     y += 10;
   } else {
     payments.forEach((p) => {
@@ -85,14 +90,20 @@ export function generateStatementPDF(player, clubSettings) {
   doc.line(margin, y, pageWidth - margin, y);
   y += 24;
 
-  doc.setFont("helvetica", "bold");
+  // Earlier seasons' balance on its own line, separate from this season's fees.
+  const season = player.season;
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
-  doc.text("Total billed to date", margin, y);
-  doc.text(fmtMoney(player.due), pageWidth - margin - 80, y);
+  doc.text(`Balance brought forward from ${season ? season - 1 : "previous seasons"}`, margin, y);
+  doc.text(fmtMoney(player.broughtForward ?? 0), pageWidth - margin - 80, y);
   y += 16;
-  doc.text("Total paid", margin, y);
-  doc.text(fmtMoney(player.paid), pageWidth - margin - 80, y);
+  doc.text(`${season || "This"} season fees billed to date`, margin, y);
+  doc.text(fmtMoney(player.seasonDue ?? player.due), pageWidth - margin - 80, y);
   y += 16;
+  doc.text("Paid this season", margin, y);
+  doc.text(fmtMoney(-(player.seasonPaid ?? player.paid)), pageWidth - margin - 80, y);
+  y += 20;
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
   doc.setTextColor(player.balance > 0 ? 193 : 30, player.balance > 0 ? 68 : 122, player.balance > 0 ? 60 : 65);
   doc.text("Balance due", margin, y);

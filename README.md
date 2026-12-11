@@ -206,6 +206,22 @@ Once it works locally, you can deploy it for free on **Vercel** or
   as they always are on the paper original.
 - **Messages** — WhatsApp/SMS link generation, unchanged from before.
 
+## Seasons and the yearly rollover (December 2026)
+
+**Setting it up:** run `migrations/2026-12-season-rollover.sql` in the Supabase SQL Editor, then deploy this app *and* the Player Portal (see its README). The club starts on the **2026** season.
+
+- **Age groups** go by a player's age on **31 August** of the club's current season. For 2027, someone born in April 2014 is 13 by then, so U14; someone born in October 2014 is still 12, so U12. Groups no longer move automatically on 1 September; they move when a new season is started.
+- **Starting a new season:** Settings → Season → **Start 2027 season…** (Admin or Chairman). Nothing changes until you confirm. The screen shows:
+  1. how many players are in each group now and next season, and who's moving up to Seniors or O40;
+  2. players whose group is set by hand, each with a suggested new group you can change;
+  3. coaches per group, which you can change;
+  4. each tier's monthly fee for the new season;
+  5. a box (ticked by default) to clear the fixture division mapping, so the first import of the season asks again.
+
+  A backup is taken automatically first.
+- **Fees per season:** each tier keeps a fee per season (`tiers.season_fees`), so changing a fee never reprices an earlier season. Editing a tier changes the *current* season's fee.
+- **Balances carry over.** On Subscriptions, the ledger, statements and the Player Portal, a player's balance is split into *brought forward* (earlier seasons, less payments made before the season was started), *this season's fees* and *paid this season*. The total is the same as before.
+
 ## Fixtures create Matchday entries automatically (November 2026)
 
 Importing the federation spreadsheet (or adding a fixture by hand) in the **Fixtures** tab now creates each new fixture's **Matchday** entry straight away, with no need to tick fixtures in "Create from Fixtures" any more.
