@@ -282,7 +282,7 @@ export function SquadView({ filtered, ageGroups, ageFilter, setAgeFilter, status
 // in place either way.
 const PLAYER_APP_INVITE_ENABLED = true;
 
-export function PlayerModal({ player, tiers, onClose, onSave, onDelete, onManageTiers, onInvitePlayer, onListGuardians, onRemoveGuardian }) {
+export function PlayerModal({ player, canEditEmail = true, tiers, onClose, onSave, onDelete, onManageTiers, onInvitePlayer, onListGuardians, onRemoveGuardian }) {
   const [form, setForm] = useState(() => ({
     id: player?.id || "",
     name: player?.name || "",
@@ -368,7 +368,8 @@ export function PlayerModal({ player, tiers, onClose, onSave, onDelete, onManage
             </div>
             <div className="gfc-field">
               <label className="gfc-label">Email</label>
-              <input type="email" className="gfc-input" value={form.email} onChange={(e) => update("email", e.target.value)} />
+              <input type="email" className="gfc-input" value={form.email} onChange={(e) => update("email", e.target.value)}
+                disabled={!canEditEmail} title={canEditEmail ? undefined : "Only an Admin or Chairman can change a player's email."} />
             </div>
           </div>
 
