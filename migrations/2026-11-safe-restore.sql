@@ -79,37 +79,12 @@ revoke all on function public._restore_load(text, jsonb) from public, anon, auth
 revoke all on function public._restore_upsert(text, text[], text) from public, anon, authenticated;
 revoke all on function public._restore_delete_missing(text, text[], text) from public, anon, authenticated;
 
--- The parent-protection trigger must not block a restore run by a staff
--- member who is also a guardian (gfc.restoring is only ever set inside
--- restore_from_snapshot, for the length of its own transaction).
-create or replace function public.enforce_player_profile_whitelist()
-returns trigger language plpgsql security definer set search_path = public as $function$
-begin
-  if current_setting('gfc.restoring', true) = 'on' then
-    return new;
-  end if;
-  if current_player_id() is not null then
-    if new.id                 is distinct from old.id
-       or new.name             is distinct from old.name
-       or new.dob              is distinct from old.dob
-       or new.age_group_override is distinct from old.age_group_override
-       or new.join_date        is distinct from old.join_date
-       or new.billing_start_date is distinct from old.billing_start_date
-       or new.monthly_fee      is distinct from old.monthly_fee
-       or new.documents_complete is distinct from old.documents_complete
-       or new.notes            is distinct from old.notes
-       or new.reg_no           is distinct from old.reg_no
-       or new.squad_number     is distinct from old.squad_number
-       or new.user_id          is distinct from old.user_id
-       or new.tier_id          is distinct from old.tier_id
-       or new.active           is distinct from old.active
-    then
-      raise exception 'Players may only update phone, email, guardian_name, guardian_phone';
-    end if;
-  end if;
-  return new;
-end;
-$function$;
+-- enforce_player_profile_whitelist() is defined ONLY in
+-- migrations/2026-11-player-profile-allowlist.sql. (Removed 2026-12: an old
+-- copy used to be here. Because this file sorts after that one, re-running
+-- the migrations in order put the old version back, letting parents change
+-- tier, fees and billing dates again.) It already lets a restore through
+-- via the gfc.restoring setting.
 
 drop function if exists public.restore_from_snapshot(jsonb);
 create function public.restore_from_snapshot(snapshot jsonb)

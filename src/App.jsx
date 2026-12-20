@@ -865,8 +865,13 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
     try {
       if (form.id) {
         const existing = players.find((p) => p.id === form.id);
-        const { error } = await supabase.from("players").update(payload).eq("id", form.id);
+        const { data: updated, error } = await supabase.from("players").update(payload).eq("id", form.id).select("id");
         if (error) throw error;
+        // Row Level Security silently skips rows a coach may not edit (players
+        // outside their own teams), so check something was actually saved.
+        if (!updated || updated.length === 0) {
+          throw new Error("You can only edit players in your own team(s). Ask an Admin to change anyone else.");
+        }
 
         let newStatusLog = existing?.statusLog || [];
         if (existing && existing.active !== !!form.active) {
@@ -902,8 +907,11 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
   async function deletePlayer(id) {
     setSaveError("");
     try {
-      const { error } = await supabase.from("players").delete().eq("id", id);
+      const { data: removed, error } = await supabase.from("players").delete().eq("id", id).select("id");
       if (error) throw error;
+      if (!removed || removed.length === 0) {
+        throw new Error("You can only remove players in your own team(s). Ask an Admin to remove anyone else.");
+      }
       setPlayers((prev) => prev.filter((p) => p.id !== id));
     } catch (e) {
       setSaveError(e.message || "Something went wrong. Please try again.");
@@ -1604,6 +1612,7 @@ function MainApp({ role: accountRole, staffId, onLogout }) {
       {editingPlayer && (
         <PlayerModal
           player={editingPlayer === "new" ? null : editingPlayer}
+          canEditEmail={role === "admin" || editingPlayer === "new"}
           tiers={tiers}
           onClose={() => setEditingPlayer(null)}
           onSave={savePlayer}
